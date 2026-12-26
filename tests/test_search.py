@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from dijkstra_adventure.cache import Cache
-from dijkstra_adventure.models import Fare, Flight, ProviderError, Query, Segment
+from dijkstra_adventure.models import Fare, Flight, ProviderError, Query, RateLimited, Segment
 from dijkstra_adventure.search import MAX_CONSECUTIVE_FAILURES, find_routes
 
 START = date(2030, 5, 1)
@@ -204,8 +204,37 @@ def test_gives_up_after_repeated_failures():
     world.explore = world.flights = refuse
     routes, summary = find_routes(make_query(), world)
     assert not routes
+    assert len(calls) <= 2 * MAX_CONSECUTIVE_FAILURES
+    assert any("failures in a row" in note for note in summary.notes)
+
+
+def test_quick_fares_are_enough_when_exact_lookups_are_down():
+    world = random_world(2)
+    calls = []
+
+    def refuse(*args):
+        calls.append(args)
+        raise ProviderError("refused")
+
+    world.flights = refuse
+    routes, _ = find_routes(make_query(max_stops=1), world)
+    assert {len(r.legs) for r in routes} == {1, 2}
+    assert all(leg.estimated for r in routes for leg in r.legs)
     assert len(calls) == MAX_CONSECUTIVE_FAILURES
-    assert "failures in a row" in summary.notes[0]
+
+
+def test_backs_off_at_once_when_rate_limited():
+    world = random_world(2)
+    calls = []
+
+    def refuse(*args):
+        calls.append(args)
+        raise RateLimited("slow down")
+
+    world.flights = refuse
+    routes, summary = find_routes(make_query(max_stops=1), world)
+    assert len(calls) == 1
+    assert routes and "limiting requests" in summary.notes[0]
 
 
 def test_can_be_stopped():

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import random
 import time
 from datetime import date, datetime, timedelta
 
 from .airports import major_airports
-from .models import Fare, Flight, ProviderError, Segment
+from .models import Fare, Flight, ProviderError, RateLimited, Segment
 
 
 class FliProvider:
@@ -24,6 +25,8 @@ class FliProvider:
         from fli.models import Airport
         from fli.search import SearchExplore, SearchFlights
 
+        # Fli warns about booking features that this app does not use.
+        logging.getLogger("fli").setLevel(logging.ERROR)
         self.currency = currency.upper()
         self.cache_key = f"fli|{self.currency}|{'any' if allow_layovers else 'nonstop'}"
         self._airports = Airport
@@ -134,6 +137,8 @@ class FliProvider:
         try:
             return request()
         except SearchClientError as error:
+            if getattr(error, "status_code", None) == 429:
+                raise RateLimited("Google is limiting requests from this connection") from error
             raise ProviderError(str(error)) from error
         finally:
             self._last_request = time.monotonic()

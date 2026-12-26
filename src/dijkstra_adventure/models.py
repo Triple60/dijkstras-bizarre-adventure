@@ -52,6 +52,10 @@ class ProviderError(Exception):
     """A lookup failed. This is not the same as finding no flights."""
 
 
+class RateLimited(ProviderError):
+    """The source asked us to slow down, so this kind of lookup should stop."""
+
+
 class Provider(Protocol):
     #: Identifies the source and its settings; used to keep cached results apart.
     cache_key: str | None

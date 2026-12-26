@@ -4,10 +4,10 @@ from datetime import date, datetime, timedelta
 
 import pytest
 from fli.models import Airline, Airport, ExploreDestination, ExploreResult, FlightLeg, FlightResult
-from fli.search import SearchRejectedError
+from fli.search import SearchHTTPError, SearchRejectedError
 
 from dijkstra_adventure.airports import major_airports
-from dijkstra_adventure.models import Fare, ProviderError
+from dijkstra_adventure.models import Fare, ProviderError, RateLimited
 from dijkstra_adventure.providers import FliProvider
 
 DAY = date.today() + timedelta(days=30)
@@ -97,6 +97,15 @@ def test_refusals_wrong_currency_and_bad_input_are_reported(provider):
         provider.flights("ZZZ", "LHR", DAY)
     with pytest.raises(ProviderError):
         provider.flights("JFK", "LHR", date(2020, 1, 1))
+
+
+def test_rate_limit_is_recognised(provider):
+    def limit(filters, currency):
+        raise SearchHTTPError("too many", status_code=429)
+
+    provider._flights.search = limit
+    with pytest.raises(RateLimited):
+        provider.flights("JFK", "LHR", DAY)
 
 
 def test_every_listed_airport_is_known_to_fli():

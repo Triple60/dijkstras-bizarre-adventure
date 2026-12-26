@@ -15,13 +15,22 @@ from __future__ import annotations
 
 import heapq
 from collections.abc import Callable
-from dataclasses import replace
 from datetime import date, timedelta
 from itertools import count
 
 from .airports import major_airports
 from .cache import Cache
-from .models import Fare, Flight, Leg, Provider, ProviderError, Query, Route, Summary
+from .models import (
+    Fare,
+    Flight,
+    Leg,
+    Provider,
+    ProviderError,
+    Query,
+    RateLimited,
+    Route,
+    Summary,
+)
 
 #: Stop asking after this many failures in a row: the source is down or refusing us.
 MAX_CONSECUTIVE_FAILURES = 5
@@ -46,8 +55,9 @@ class _Lookups:
         self.emit: Emit = emit
         self.cancelled: Callable[[], bool] = cancelled
         self.memo: dict[tuple, list | None] = {}
-        self.failures_in_a_row = 0
-        self.closed = False
+        # Counted per kind, because one can break while the other still works.
+        self.failures_in_a_row = {"explore": 0, "flights": 0}
+        self.closed: set[str] = set()
 
     def explore(self, origin: str, day: date) -> list[Fare] | None:
         return self._get("explore", origin, "", day)
@@ -68,10 +78,13 @@ class _Lookups:
         cache_key = f"{self.provider.cache_key}|{kind}|{origin}|{destination}|{day}"
         if self.cache and (hit := self.cache.get(cache_key, kind)) is not None:
             return hit
-        if self.closed:
+        if kind in self.closed:
             return None
         if self.summary.lookups >= self.query.max_lookups:
-            self._close(f"The limit of {self.query.max_lookups} price lookups was reached")
+            self.closed = {"explore", "flights"}
+            self.summary.notes.append(
+                f"The limit of {self.query.max_lookups} price lookups was reached"
+            )
             return None
 
         self.summary.lookups += 1
@@ -90,21 +103,23 @@ class _Lookups:
                 result = self.provider.flights(origin, destination, day)
         except ProviderError as error:
             self.summary.failed += 1
-            self.failures_in_a_row += 1
+            self.failures_in_a_row[kind] += 1
             self.emit("warning", f"{origin} → {destination or 'anywhere'} on {day}: {error}")
-            if self.failures_in_a_row >= MAX_CONSECUTIVE_FAILURES:
-                self._close(
-                    f"Price lookups stopped after {MAX_CONSECUTIVE_FAILURES} failures in a row"
+            limited = isinstance(error, RateLimited)
+            if limited or self.failures_in_a_row[kind] >= MAX_CONSECUTIVE_FAILURES:
+                self.closed.add(kind)
+                name = "Exact flight" if kind == "flights" else "Quick fare"
+                reason = (
+                    "because the price source is limiting requests. Try again later"
+                    if limited
+                    else f"after {MAX_CONSECUTIVE_FAILURES} failures in a row"
                 )
+                self.summary.notes.append(f"{name} lookups stopped {reason}")
             return None
-        self.failures_in_a_row = 0
+        self.failures_in_a_row[kind] = 0
         if self.cache:
             self.cache.put(cache_key, kind, result)
         return result
-
-    def _close(self, note: str) -> None:
-        self.closed = True
-        self.summary.notes.append(note)
 
 
 def find_routes(
@@ -173,7 +188,8 @@ def _run(query: Query, lookups: _Lookups, routes: list[Route], emit: Emit) -> No
                         notes.append(f"Only the first {query.max_results} routes are shown")
                     break
                 continue
-            for leg in _resolve(query, lookups, legs[unresolved]):
+            quick = legs[unresolved]
+            for leg in _exact_legs(query, lookups, quick.origin, quick.destination, quick.departs):
                 push((*legs[:unresolved], leg, *legs[unresolved + 1 :]))
             continue
 
@@ -186,7 +202,7 @@ def _run(query: Query, lookups: _Lookups, routes: list[Route], emit: Emit) -> No
         visited = {query.origin, query.destination, *(leg.destination for leg in legs)}
         for day in _departure_days(query, legs):
             if at != query.destination:
-                for leg in _exact_legs(query, lookups, at, query.destination, day) or ():
+                for leg in _exact_legs(query, lookups, at, query.destination, day):
                     push((*legs, leg))
             if len(legs) < query.max_stops and _can_stop_after(query, day):
                 for leg in _legs_to_stops(query, lookups, at, day, visited):
@@ -249,10 +265,15 @@ def _dates_fit(query: Query, legs: tuple[Leg, ...]) -> bool:
 
 def _exact_legs(
     query: Query, lookups: _Lookups, origin: str, destination: str, day: date
-) -> list[Leg] | None:
+) -> list[Leg]:
+    """Real flights on a route, or its quick fare marked as an estimate if they can't be fetched."""
     flights = lookups.flights(origin, destination, day)
     if flights is None:
-        return None
+        return [
+            Leg(origin, destination, day, fare.arrives, fare.price, estimated=True)
+            for fare in lookups.explore(origin, day) or ()
+            if fare.destination == destination
+        ]
     legs = [
         Leg(origin, destination, f.departs.date(), f.arrives.date(), f.price, f)
         for f in sorted(flights, key=lambda f: f.price)
@@ -275,7 +296,7 @@ def _legs_to_stops(
         return [
             leg
             for stop in sorted(query.only - visited - query.exclude)
-            for leg in _exact_legs(query, lookups, origin, stop, day) or ()
+            for leg in _exact_legs(query, lookups, origin, stop, day)
         ]
     return [
         Leg(origin, fare.destination, day, fare.arrives, fare.price)
@@ -284,8 +305,3 @@ def _legs_to_stops(
         and fare.destination not in visited
         and fare.destination not in query.exclude
     ]
-
-
-def _resolve(query: Query, lookups: _Lookups, leg: Leg) -> list[Leg]:
-    exact = _exact_legs(query, lookups, leg.origin, leg.destination, leg.departs)
-    return [replace(leg, estimated=True)] if exact is None else exact

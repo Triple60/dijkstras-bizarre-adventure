@@ -37,7 +37,8 @@ uv run dba search JFK LHR --start 2027-05-01 --end 2027-05-10 --budget 800 --sto
   app tells you when a limit or a failed lookup may have hidden routes. If you name the airports
   under "Only stop at", each one is checked directly, which misses fewer routes.
 - **Prices are for one adult, one way, per flight.** Check them on Google Flights before booking.
-  An "estimated" price means the exact flight could not be looked up.
+  An "estimated" price is the cheapest fare Google listed for that day; the exact flight and times
+  could not be looked up.
 
 ## How it works
 
