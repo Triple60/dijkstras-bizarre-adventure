@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dijkstra's Bizarre Adventure</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Dijkstra's Bizarre Adventure</h1>
+  <p>Every way to get there, with stops along the way, within your budget.</p>
+</header>
+<p id="demo" class="banner" hidden>Demo mode: these flights are made up.</p>
+<main>
+  <form id="form">
+    <div class="pair">
+      <label>From <input name="origin" list="airports" required placeholder="JFK" autocomplete="off"></label>
+      <label>To <input name="destination" list="airports" required placeholder="LHR" autocomplete="off"></label>
+    </div>
+    <div class="pair">
+      <label>Leave on or after <input name="start" type="date" required></label>
+      <label>Arrive by <input name="end" type="date" required></label>
+    </div>
+    <div class="pair">
+      <label>Total budget <input name="budget" type="number" min="1" step="any" value="800" required></label>
+      <label>Currency <input name="currency" value="USD" pattern="[A-Za-z]{3}" maxlength="3" required></label>
+    </div>
+    <div class="three">
+      <label>Most stops <input name="max_stops" type="number" min="0" max="4" value="1" required></label>
+      <label>Min nights <input name="min_nights" type="number" min="1" value="1" required></label>
+      <label>Max nights <input name="max_nights" type="number" min="1" placeholder="Any"></label>
+    </div>
+    <label>Never visit <input name="exclude" placeholder="CDG, FRA" autocomplete="off"></label>
+    <label>Only stop at <input name="only" placeholder="Anywhere" autocomplete="off">
+      <small>Naming a few airports checks each one directly, so fewer routes are missed.</small></label>
+    <details>
+      <summary>More options</summary>
+      <label class="check"><input name="allow_layovers" type="checkbox"> Allow flights with layovers</label>
+      <label class="check"><input name="all_flights" type="checkbox"> Show every flight, not just the cheapest each day</label>
+      <div class="three">
+        <label>Stopover airports <input name="max_airports" type="number" min="1" value="8" required></label>
+        <label>Price lookups <input name="max_lookups" type="number" min="1" value="300" required></label>
+        <label>Routes <input name="max_results" type="number" min="1" value="100" required></label>
+      </div>
+    </details>
+    <p id="hint" class="hint"></p>
+    <button id="go">Find routes</button>
+    <button id="stop" type="button" class="secondary" hidden>Stop</button>
+  </form>
+  <section>
+    <div id="status" role="status"><p class="empty">Enter a trip to see routes here, cheapest first.</p></div>
+    <progress id="bar" hidden aria-label="Price lookups used"></progress>
+    <div id="notes"></div>
+    <div id="results"></div>
+  </section>
+</main>
+<datalist id="airports"></datalist>
+<script src="app.js"></script>
+</body>
+</html>
